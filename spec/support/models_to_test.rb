@@ -299,6 +299,7 @@ TEST_MODELS = {
   elevenlabs_image: [{ provider: :elevenlabs, model: 'gemini-3.1-flash-lite-image', assume_model_exists: true }],
   elevenlabs_video: [{ provider: :elevenlabs, model: 'veo-3.1-fast-generate-001', assume_model_exists: true }],
   vertexai_video: [{ provider: :vertexai, model: 'veo-3.1-fast-generate-001' }],
+  vertexai_interactions_video: [{ provider: :vertexai, model: 'gemini-omni-flash-preview' }],
   azure_image: [{ provider: :azure, model: 'gpt-image-2' }],
   bedrock_image: [{ provider: :bedrock, model: 'stability.sd3-5-large-v1:0' }],
   bedrock_image_edit: [{ provider: :bedrock, model: 'us.stability.stable-image-inpaint-v1:0' }],

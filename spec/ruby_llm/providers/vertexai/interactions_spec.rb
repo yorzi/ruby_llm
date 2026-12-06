@@ -5,11 +5,14 @@ require 'spec_helper'
 RSpec.describe RubyLLM::Providers::VertexAI::Interactions do
   include_context 'with configured RubyLLM'
 
-  let(:chat) do
+  let(:vertex_context) do
     RubyLLM.context do |config|
       config.vertexai_project_id = 'test-project'
       config.vertexai_location = 'us'
-    end.chat(model: model_for(:vertexai, :interactions), provider: :vertexai, protocol: :interactions)
+    end
+  end
+  let(:chat) do
+    vertex_context.chat(model: model_for(:vertexai, :interactions), provider: :vertexai, protocol: :interactions)
   end
   let(:interactions_url) do
     'https://aiplatform.us.rep.googleapis.com/v1beta1/projects/test-project/locations/us/interactions'
@@ -51,6 +54,38 @@ RSpec.describe RubyLLM::Providers::VertexAI::Interactions do
     message = chat.ask('Hello') { |_chunk| nil }
 
     expect(message.content).to eq('Hello.')
+  end
+
+  context 'when Interactions is configured for operations' do
+    let(:video_model) { model_for(:vertexai, :vertexai_interactions_video) }
+
+    before { vertex_context.config.vertexai_protocol = :interactions }
+
+    it 'submits a video in the configured project and location' do
+      stub_request(:post, interactions_url).to_return_json(body: { id: 'video-123', status: 'in_progress' })
+
+      job = vertex_context.animate_later('A paper boat', model: video_model, provider: :vertexai)
+
+      expect(job).to have_attributes(id: 'video-123', status: :pending)
+    end
+
+    it 'looks up a video interaction in the configured project and location' do
+      stub_request(:get, "#{interactions_url}/video-123").to_return_json(body: { status: 'in_progress' })
+
+      job = RubyLLM::VideoJob.find('video-123', model: video_model, provider: :vertexai, context: vertex_context)
+
+      expect(job).to be_pending
+    end
+
+    it 'transcribes audio in the configured project and location' do
+      stub_request(:post, interactions_url).to_return_json(body:)
+      audio = File.expand_path('../../../fixtures/silence.wav', __dir__)
+
+      model = model_for(:vertexai, :dedicated_transcription)
+      result = vertex_context.transcribe(audio, model:, provider: :vertexai)
+
+      expect(result.text).to eq('Hello.')
+    end
   end
 
   it 'answers a conversation through Vertex AI Interactions', :live do
