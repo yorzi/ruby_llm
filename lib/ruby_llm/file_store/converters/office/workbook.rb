@@ -127,7 +127,7 @@ module RubyLLM
             return value unless kind
 
             serial = Float(value, exception: false)
-            serial && serial >= 0 && serial <= MAX_SERIAL ? date(serial, kind) || value : value
+            serial&.finite? && serial >= 0 ? date(serial, kind) || value : value
           end
 
           def date(serial, kind)
@@ -151,6 +151,7 @@ module RubyLLM
           # Excel counts 1900 as a leap year, so serial 60 is a day that never
           # was, and the serials after it are one day ahead of the calendar.
           def calendar_day(day)
+            return if day > (@date1904 ? 2_957_003 : MAX_SERIAL)
             return (Date.new(1904, 1, 1) + day).iso8601 if @date1904
             return if day.zero?
             return '1900-02-29' if day == 60

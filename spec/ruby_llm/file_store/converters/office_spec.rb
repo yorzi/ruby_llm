@@ -361,6 +361,16 @@ RSpec.describe RubyLLM::FileStore::Converters::Office do
       expect(value(99_999_999, 1)).to eq('99999999')
     end
 
+    it 'includes the whole last day and rejects dates that round past it in both date systems' do
+      { 2_958_465 => '0', 2_957_003 => '1' }.each do |day, epoch|
+        workbook = %(<workbook><workbookPr date1904="#{epoch}"/></workbook>)
+        expect(value(day + 0.5, 5, workbook:)).to eq('9999-12-31 12:00:00')
+        expect(value(day + 0.99999, 5, workbook:)).to eq('9999-12-31 23:59:59')
+        expect(value(day + 0.999999, 5, workbook:)).to eq((day + 0.999999).to_s)
+        expect(value(day + 1, 5, workbook:)).to eq((day + 1).to_s)
+      end
+    end
+
     it 'uses the 1904 date system when the workbook sets it' do
       text = xlsx('<c r="A1" s="1"><v>44650</v></c>', workbook: '<workbook><workbookPr date1904="1"/></workbook>')
 
