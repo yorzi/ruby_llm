@@ -337,6 +337,17 @@ RSpec.describe RubyLLM::FileStore::Tools do
       expect(files.read('plan.md')).to eq('\\0 \\1 \\0')
     end
 
+    it 'requires a unique starting position even when the matches overlap' do
+      files.write('plan.md', 'banana')
+      call(:read_file, path: 'plan.md')
+
+      expect(call(:edit_file, path: 'plan.md', old_text: 'ana', new_text: 'x')[:error]).to include('appears 2 times')
+      expect(files.read('plan.md')).to eq('banana')
+      expect(call(:edit_file, path: 'plan.md', old_text: 'ana', new_text: 'x', replace_all: true))
+        .to eq('Replaced 1 occurrence in plan.md.')
+      expect(files.read('plan.md')).to eq('bxna')
+    end
+
     it 'refuses binary files and missing ones' do
       files.write('logo.png', fixture('ruby.png'))
       call(:read_file, path: 'logo.png')

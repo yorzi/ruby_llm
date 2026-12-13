@@ -131,7 +131,7 @@ module RubyLLM
           raise ToolError, 'Pass new_text, or an empty string to delete old_text.' if change.new_text.nil?
 
           old_text, new_text = [change.old_text, change.new_text].map { |text| with_endings_of(content, text.to_s) }
-          count = old_text.empty? ? 0 : content.scan(old_text).size
+          count = occurrences(content, old_text, change.replace_all)
           raise ToolError, "old_text does not appear in #{path}." if count.zero?
           if count > 1 && !change.replace_all
             raise ToolError, "old_text appears #{count} times in #{path}. Add the text around it to make " \
@@ -139,6 +139,13 @@ module RubyLLM
           end
 
           [content.public_send(change.replace_all ? :gsub : :sub, old_text) { new_text }, count]
+        end
+
+        def occurrences(content, text, replace_all)
+          return 0 if text.empty?
+          return content.scan(text).size if replace_all
+
+          content.scan(/(?=#{Regexp.escape(text)})/).size
         end
 
         def with_endings_of(content, text)
