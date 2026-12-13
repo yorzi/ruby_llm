@@ -299,6 +299,35 @@ RSpec.describe RubyLLM::MCP::Client do
       expect(server.sent.last).to eq('resources/unsubscribe')
     end
 
+    it 'finishes unsubscribing before a stop interrupts cleanup' do
+      steps = Queue.new
+      resume = Queue.new
+      server = session_server { |notify| notify.call(updated) }
+      allow(server).to receive(:request).and_wrap_original do |request, message, **options|
+        if message[:method] == 'resources/unsubscribe' && steps.empty?
+          steps << :unsubscribing
+          resume.pop
+          steps << :unsubscribed
+        end
+        request.call(message, **options)
+      end
+      mcp_client = described_class.new(server)
+      listening = Thread.new do
+        mcp_client.listen({ resourceSubscriptions: ['file:///a'] }) { |event| break if event == updated }
+      rescue RubyLLM::CancelledError
+        steps << :stopped
+      end
+      Timeout.timeout(5) { steps.pop }
+
+      listening.raise(RubyLLM::CancelledError)
+      resume << true
+      listening.join(5)
+
+      mcp_client.listen({ resourceSubscriptions: ['file:///b'] }) { nil }
+      expect(Array.new(steps.size) { steps.pop }).to eq(%i[unsubscribed stopped])
+      expect(server.sent.count('resources/unsubscribe')).to eq(1)
+    end
+
     it 'unsubscribes from the resources of a session whose caller gave up waiting' do
       deadline = Class.new(StandardError)
       server = session_server { |_notify| raise deadline }
