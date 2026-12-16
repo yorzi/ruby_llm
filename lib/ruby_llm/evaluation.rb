@@ -61,8 +61,8 @@ module RubyLLM
         @declared_names ||= []
         raise ArgumentError, "Duplicate evaluation: #{name}" if @declared_names.include?(name)
 
-        @declared_names << name
         backend = Evaluator.new(evaluator) if evaluator
+        @declared_names << name
         definitions[name] = { name:, instructions: instructions&.dup&.freeze, minimum: minimum&.to_f,
                               evaluator: backend }.freeze
       end

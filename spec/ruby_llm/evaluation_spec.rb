@@ -349,4 +349,14 @@ RSpec.describe RubyLLM::Evaluation do
     expect { evaluation.evaluation('', 'Correct') }.to raise_error(ArgumentError, /empty/)
     expect { evaluation.evaluator(Object.new) }.to raise_error(ArgumentError, /evaluator/)
   end
+
+  it 'lets a criterion be declared again after its evaluator was rejected' do
+    expect { evaluation.evaluation(:quality, 'Useful', evaluator: Object.new) }
+      .to raise_error(ArgumentError, /must be a model, Agent class, or Judge class/)
+    expect(evaluation.definitions).to be_empty
+
+    evaluation.evaluation(:quality, 'Useful')
+    expect(evaluation.definitions.keys).to eq([:quality])
+    expect { evaluation.evaluation(:quality, 'Useful') }.to raise_error(ArgumentError, /Duplicate evaluation: quality/)
+  end
 end
