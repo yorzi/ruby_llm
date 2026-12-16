@@ -11,12 +11,20 @@ module RubyLLM
       def load(source, name:)
         source = rows(source, name:)
         cases = source.map do |row|
-          row.is_a?(Case) ? row : Case.new(**row.transform_keys(&:to_sym))
+          row.is_a?(Case) ? row : Case.new(**fields(row))
         end.to_a
         raise ArgumentError, 'A dataset cannot be empty' if cases.empty?
         raise ArgumentError, 'Dataset case names must be unique' unless cases.map(&:name).uniq.size == cases.size
 
         cases
+      end
+
+      def fields(row)
+        fields = row.transform_keys(&:to_sym)
+        return fields if fields.size == row.size
+
+        duplicates = row.keys.group_by(&:to_sym).select { |_, keys| keys.size > 1 }.keys
+        raise ArgumentError, "Duplicate case fields: #{duplicates.join(', ')}"
       end
 
       def rows(source, name:)

@@ -62,6 +62,21 @@ RSpec.describe RubyLLM::Evaluation do
     expect { evaluation.cases(dataset: (cases * 2).lazy) }.to raise_error(ArgumentError, /must be unique/)
   end
 
+  it 'rejects a dataset row that spells one field as both a String and a Symbol' do
+    rows = [
+      { name: 'one', 'inputs' => 'first', inputs: 'second' },
+      { name: 'one', inputs: 'second', 'inputs' => 'first' },
+      { name: 'one', inputs: 'hi', 'expected_output' => 'HI', expected_output: nil }
+    ]
+
+    rows.each do |row|
+      expect { evaluation.cases(dataset: [row]) }.to raise_error(ArgumentError, /Duplicate case fields: /)
+    end
+    expect { evaluation.run(dataset: [rows.first]) }.to raise_error(ArgumentError, /Duplicate case fields: inputs/)
+    expect(evaluation.cases(dataset: [{ name: 'one', 'inputs' => 'hi', expected_output: 'HI' }]).first)
+      .to have_attributes(inputs: 'hi', expected_output: 'HI')
+  end
+
   it 'lists and selects named cases without executing the application during discovery' do
     cases << RubyLLM::Evaluation::Case.new(name: 'second', inputs: 'bye', expected_output: 'BYE')
     expect(evaluation.cases(dataset: cases, only: 'second')).to eq([cases.last])
