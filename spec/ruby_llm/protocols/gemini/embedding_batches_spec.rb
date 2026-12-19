@@ -112,6 +112,54 @@ RSpec.describe RubyLLM::Protocols::Gemini::EmbeddingBatches do
     expect(protocol.send(:parse_embedding_batch_results, responses)).to eq([[0, nil, :failed]])
   end
 
+  describe 'invalid embedding groups' do
+    let(:inputs) { protocol.send(:embedding_batch_requests, batch_request(%w[Ruby Rails]), model.id) }
+    let(:rows) { inputs.map { |input| inline_response(input, [1.0]) } }
+
+    def expect_failed_group(group)
+      neighbor = protocol.send(:embedding_batch_requests, batch_request('Rust', id: '1'), model.id).first
+      failed, valid = protocol.send(:parse_embedding_batch_results, group + [inline_response(neighbor, [2.0])])
+
+      expect(failed).to eq([0, nil, :failed])
+      expect(valid.last.vectors).to eq([2.0])
+    end
+
+    [nil, '0', 0.0, -1, 2].each do |position|
+      it "rejects position #{position.inspect} even in an incomplete group" do
+        rows.first['metadata']['embedding_index'] = position
+        expect_failed_group(rows.take(1))
+        expect_failed_group(rows)
+      end
+    end
+
+    [{ embedding_count: 3 }, { embedding_count: 2.0 }, { array_input: false }, { model: nil }].each do |changes|
+      it "rejects conflicting metadata #{changes.inspect}" do
+        rows.last['metadata'].merge!(changes.stringify_keys)
+        expect_failed_group(rows)
+      end
+    end
+
+    [{ embedding_count: nil }, { embedding_count: '2' }, { array_input: false }, { array_input: 'true' },
+     { array_input: nil }, { model: '' }, { model: nil }, { model: 1 }].each do |changes|
+      it "rejects invalid metadata #{changes.inspect}" do
+        rows.each { |row| row['metadata'].merge!(changes.stringify_keys) }
+        expect_failed_group(rows)
+      end
+    end
+
+    it 'rejects more records than the declared count' do
+      rows.each { |row| row['metadata']['embedding_count'] = 1 }
+      expect_failed_group(rows)
+    end
+
+    [[], 'invalid', ['invalid']].each do |vector|
+      it "rejects a malformed vector #{vector.inspect}" do
+        rows.last['response']['embedding']['values'] = vector
+        expect_failed_group(rows)
+      end
+    end
+  end
+
   it 'hydrates staged embedding requests and restores a completed batch by id' do
     allow(RubyLLM::Providers::Gemini).to receive(:new).and_return(provider)
     context = RubyLLM.context { |config| config.gemini_api_key = 'test' }

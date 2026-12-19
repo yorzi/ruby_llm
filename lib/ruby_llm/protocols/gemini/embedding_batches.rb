@@ -58,17 +58,30 @@ module RubyLLM
           return [index, nil, batch_failure(key, error.dig('error', 'message'))] if error
 
           metadata = responses.first.fetch('metadata')
-          return if responses.size < metadata.fetch('embedding_count')
+          unless valid_embedding_group?(responses.map { |inline| inline['metadata'] })
+            return [index, nil, batch_failure(key, 'Invalid or duplicate embedding record positions')]
+          end
+          return if responses.size < metadata['embedding_count']
 
           parse_embedding_batch_slot(index, key, responses, metadata)
         end
 
-        def parse_embedding_batch_slot(index, key, responses, metadata)
-          positions = responses.map { |inline| inline.dig('metadata', 'embedding_index') }
-          unless positions.sort == (0...responses.size).to_a
-            return [index, nil, batch_failure(key, 'Invalid or duplicate embedding record positions')]
-          end
+        def valid_embedding_group?(metadata)
+          groups = metadata.map { |entry| entry.values_at('embedding_count', 'array_input', 'model') }.uniq
+          count, array, model = groups.first
+          return false unless groups.one? && valid_embedding_shape?(count, array, model)
 
+          positions = metadata.map { |entry| entry['embedding_index'] }
+          positions.uniq.size == positions.size && positions.all? { |i| i.is_a?(Integer) && i.between?(0, count - 1) }
+        end
+
+        def valid_embedding_shape?(count, array, model)
+          return false unless count.is_a?(Integer) && model.is_a?(String) && !model.empty?
+
+          array == true || (array == false && count == 1)
+        end
+
+        def parse_embedding_batch_slot(index, key, responses, metadata)
           vectors = embedding_batch_vectors(responses)
           return [index, nil, batch_failure(key, 'Gemini returned no embedding')] unless vectors
 
@@ -82,7 +95,7 @@ module RubyLLM
         def embedding_batch_vectors(responses)
           ordered = responses.sort_by { |inline| inline.dig('metadata', 'embedding_index') }
           vectors = ordered.map { |inline| inline.dig('response', 'embedding', 'values') }
-          vectors if vectors.all? { |vector| vector && !vector.empty? }
+          vectors if vectors.all? { |vector| vector.is_a?(Array) && !vector.empty? && vector.all?(Numeric) }
         end
 
         def embedding_batch_tokens(responses)
