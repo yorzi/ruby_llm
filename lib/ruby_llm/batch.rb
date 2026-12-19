@@ -464,9 +464,12 @@ module RubyLLM
     def attach_batch_usage(result, operation:, model:, category:, owner: nil)
       return unless result.ruby_llm_usage_entries.empty?
 
-      model ||= result_model(result.model)
+      model_id = result.model || model&.id
+      return unless model_id
+
+      model ||= result_model(model_id)
       entry = batch_usage_entry(
-        operation:, model_id: result.model || model.id, model:, status: :succeeded, tokens: result.tokens,
+        operation:, model_id:, model:, status: :succeeded, tokens: result.tokens,
         category:, message: result.is_a?(Message) ? result : nil, owner:
       )
       result.ruby_llm_usage_entries = [entry]

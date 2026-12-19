@@ -478,6 +478,43 @@ RSpec.describe RubyLLM::Batch do
       expect(RubyLLM::Accounting::Usage).to have_received(:report).once
     end
 
+    it 'keeps unpriced results without reporting usage when neither the batch nor the result names a model' do
+      answer = RubyLLM::Message.new(role: :assistant, content: 'Hi', input_tokens: 5)
+      vector = RubyLLM::Embedding.new(vectors: [0.1], model: nil, input_tokens: 9)
+
+      [answer, vector].each do |result|
+        batch = picked_up(result)
+
+        expect(batch.results.first).to be_a(result.class)
+        expect(batch.statuses).to eq([:succeeded])
+        expect(batch.tokens.to_h).to eq(result.tokens.to_h)
+        expect(batch.cost.total).to be_nil
+      end
+
+      expect(RubyLLM::Accounting::Usage).not_to have_received(:report)
+    end
+
+    it 'reports usage against the staged embedding model when the result omits it' do
+      request = Struct.new(:model, :result).new(RubyLLM.models.find(embedding.model))
+      vector = RubyLLM::Embedding.new(vectors: [0.1], model: nil, input_tokens: 9)
+      allow(provider).to receive(:batch_results).and_return([[0, vector]])
+
+      described_class.new(provider:, requests: [request], **attributes).results
+
+      expect(RubyLLM::Accounting::Usage).to have_received(:report).once
+      expect(request.result.ruby_llm_usage_entries.sole.model).to eq(request.model.id)
+    end
+
+    it 'uses the staged chat model when the answer omits it' do
+      chat = RubyLLM.chat(model: model_for(:openai)).ask_later('Hi')
+      answer = RubyLLM::Message.new(role: :assistant, content: 'Hello', input_tokens: 5)
+      allow(provider).to receive(:batch_results).and_return([[0, answer]])
+
+      described_class.new(provider:, chats: [chat], **attributes).messages
+
+      expect(chat.usage_entries.sole.model).to eq(chat.model.id)
+    end
+
     it 'reports nothing while a batch picked up by id is unfinished' do
       unfinished = attributes.merge(raw_status: 'in_progress', completed: false)
 
