@@ -14,6 +14,21 @@ RSpec.describe RubyLLM::Providers::Perplexity::Embeddings do
   end
 
   describe '#parse_embedding_response' do
+    [
+      [{ 'error' => { 'message' => 'upstream busy', 'code' => 'rate_limit_exceeded' } }, RubyLLM::RateLimitError,
+       /upstream busy/],
+      [{ 'error' => 'overloaded' }, RubyLLM::ServerError, /overloaded/],
+      [{ 'usage' => {} }, RubyLLM::Error, /The provider returned no embeddings/]
+    ].each do |body, error, message|
+      it "reports #{body.inspect} before decoding vectors" do
+        response = instance_double(Faraday::Response, body:)
+
+        expect do
+          protocol.send(:parse_embedding_response, response, model: 'pplx-embed-v1-0.6b', text: 'Ruby')
+        end.to raise_error(error, message)
+      end
+    end
+
     it 'pairs each vector with the input its row index names' do
       body = {
         'data' => [

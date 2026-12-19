@@ -14,8 +14,11 @@ module RubyLLM
         # Perplexity serves base64-encoded signed int8 vectors.
         def parse_embedding_response(response, model:, text:)
           data = response.body
+          raise_stream_error(JSON.generate(data), data, nil) if data['error']
+          raise Error.new('The provider returned no embeddings', response:) unless data['data'].is_a?(Array)
+
           input_tokens = data.dig('usage', 'prompt_tokens')
-          vectors = order_embedding_rows(Array(data['data'])).map { |vector| decode_embedding(vector['embedding']) }
+          vectors = order_embedding_rows(data['data']).map { |vector| decode_embedding(vector['embedding']) }
           vectors = vectors.first if vectors.length == 1 && !text.is_a?(Array)
 
           Embedding.new(vectors:, model:, input_tokens:)
