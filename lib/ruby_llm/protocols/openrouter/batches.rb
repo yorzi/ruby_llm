@@ -110,21 +110,13 @@ module RubyLLM
             return [index, nil, batch_failure(custom_id, batch_error_message(row))]
           end
 
-          body = response.fetch('body')
           endpoint = data.fetch('endpoint')
-          if endpoint == '/v1/embeddings' && !embedding_positions?(body)
-            return [index, nil, batch_failure(custom_id, 'Invalid or duplicate embedding record positions')]
-          end
+          body = endpoint == '/v1/embeddings' ? response['body'] : response.fetch('body')
 
           billed = body unless endpoint == '/v1/embeddings'
           parsed_batch_result(index, custom_id, billed, parser: batch_parser(endpoint)) do
             parse_batch_body(body, endpoint:, model: data.fetch('model'), shape:)
           end
-        end
-
-        def embedding_positions?(body)
-          positions = body.fetch('data').map { |row| row['index'] }
-          positions.all?(Integer) && positions.sort == (0...positions.size).to_a
         end
 
         def parse_batch_body(body, endpoint:, model:, shape:)
@@ -138,9 +130,18 @@ module RubyLLM
         end
 
         def parse_batch_embedding(body, model:, shape:)
-          ordered = body.merge('data' => body.fetch('data').sort_by { |row| row.fetch('index') })
-          parse_embedding_response(Response.new(ordered), model: body['model'] || model,
-                                                          text: shape == 'array' ? [] : nil)
+          raise Error, 'The provider returned no embeddings' unless body.is_a?(Hash)
+
+          validate_embedding_rows!(body['data']) unless body['error']
+
+          parse_embedding_response(Response.new(body), model: body['model'] || model, text: shape == 'array' ? [] : nil)
+        end
+
+        def validate_embedding_rows!(rows)
+          return unless rows.is_a?(Array)
+
+          raise Error, 'Invalid or duplicate embedding record positions' unless valid_embedding_positions?(rows)
+          raise Error, 'The provider returned no embeddings' if rows.empty? || rows.any? { |row| !row['embedding'] }
         end
       end
     end

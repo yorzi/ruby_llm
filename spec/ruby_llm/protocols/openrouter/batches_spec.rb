@@ -73,6 +73,26 @@ RSpec.describe RubyLLM::Protocols::OpenRouter::Batches do
     end
   end
 
+  [{ error: { message: 'Upstream unavailable' }, data: [] }, {}, { data: nil }, { data: [] },
+   { data: ['not a record'] }, { data: [{ index: 0 }] }, nil, :missing].each do |body|
+    it "isolates an unreadable embedding response #{body.inspect}" do
+      rows = [response_row('0', body), embedding_row('1', [[3, 4]])]
+      rows.first[:response].delete(:body) if body == :missing
+      data = batch_data(model: embedding_model, api: '/v1/embeddings', results: rows)
+      stub_request(:get, "#{endpoint}/batch-ruby").to_return_json(body: data)
+      allow(RubyLLM.logger).to receive(:warn)
+
+      batch = RubyLLM::Batch.find('batch-ruby', provider: :openrouter, context:)
+
+      expect(batch.results.first).to be_nil
+      expect(batch.results.last.vectors).to eq([3, 4])
+      expect(batch.statuses).to eq(%i[failed succeeded])
+      if body.is_a?(Hash) && body.key?(:error)
+        expect(RubyLLM.logger).to have_received(:warn).with(/Upstream unavailable/)
+      end
+    end
+  end
+
   it 'fails only the embedding result with a missing position' do
     invalid = embedding_row('0', [[1, 2]])
     invalid[:response][:body][:data].first.delete(:index)
