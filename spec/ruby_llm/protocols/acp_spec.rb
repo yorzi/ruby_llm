@@ -266,6 +266,18 @@ RSpec.describe RubyLLM::Protocols::ACP do
     expect { provider.run_step({}) }.to raise_error(RubyLLM::ConfigurationError, /token/)
   end
 
+  it 'captures a forwarded tool call without rawInput as an empty argument list' do
+    tools = described_class::Tools.new([{ name: 'status' }])
+    name = 'mcp__rubyllm__status'
+    meta = { 'toolName' => name, 'mcpServer' => { 'name' => 'rubyllm', 'source' => 'dynamic' } }
+    call = { 'name' => name, '_meta' => { 'claudeCode' => meta } }
+
+    captured = catch(:tool_call) { tools.capture('toolCall' => call) }
+    expect(captured).to have_attributes(name: 'status', arguments: {})
+    expect(tools.capture('toolCall' => call.merge('rawInput' => false))).to be_nil
+    expect(tools.capture('toolCall' => call.merge('rawInput' => nil))).to be_nil
+  end
+
   it 'ignores permission requests for built-in or unrelated tools' do
     tools = described_class::Tools.new([{ name: 'lookup' }])
     name = 'mcp__rubyllm__lookup'

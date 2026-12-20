@@ -58,7 +58,7 @@ module RubyLLM
           return unless forwarded?(call)
 
           tool = @tools.find { |entry| "mcp__rubyllm__#{entry[:name]}" == call['name'] }
-          found = tool && tool_call('name' => tool[:name], 'arguments' => call['rawInput'])
+          found = tool && tool_call('name' => tool[:name], 'arguments' => call.fetch('rawInput', {}))
           throw :tool_call, found if found
         end
 
