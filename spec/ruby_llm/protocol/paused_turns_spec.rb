@@ -21,6 +21,17 @@ RSpec.describe RubyLLM::Protocol::PausedTurns do
     expect(merge(message)).to be(message)
   end
 
+  it 'does not retain raw output on unrelated responses after a continuation fails' do
+    allow(protocol).to receive(:render).and_return({})
+    allow(protocol).to receive(:complete_request).and_invoke(->(*) { segment(content: 'A') },
+                                                             ->(*) { raise RubyLLM::Error, 'interrupted' })
+
+    expect { protocol.complete([], tools: {}, temperature: nil) }.to raise_error(RubyLLM::Error, 'interrupted')
+
+    data = { 'output' => [{ 'type' => 'message', 'content' => [{ 'type' => 'output_text', 'text' => 'Done' }] }] }
+    expect(protocol.send(:parse_completion_body, data, raw: nil).raw_content).to be_nil
+  end
+
   it 'keeps no thinking text when the segments thought without showing it' do
     merged = merge(segment(thinking: RubyLLM::Thinking.build(text: nil, signature: 'a')),
                    segment(thinking: RubyLLM::Thinking.build(text: nil, signature: 'b')))

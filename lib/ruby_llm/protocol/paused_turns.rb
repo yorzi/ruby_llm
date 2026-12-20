@@ -25,6 +25,8 @@ module RubyLLM
         end
 
         merge_turn_segments(segments)
+      ensure
+        @continuing_turn = false
       end
 
       private
@@ -43,6 +45,7 @@ module RubyLLM
           thinking: merge_thinking(segments),
           tool_calls: merge_tool_calls(segments),
           tokens: Tokens.aggregate(segments.map(&:tokens)),
+          phase: final.phase,
           finish_reason: final.finish_reason,
           model: final.model,
           raw: final.raw

@@ -307,6 +307,19 @@ RSpec.describe RubyLLM::Chat do
       expect(chat.messages.last.raw_content.map { |item| item['type'] }).to eq(%w[program_output message])
     end
 
+    it 'keeps the usage of both requests and the final phase when resuming a turn' do
+      stub_turns('https://api.openai.com/v1/responses',
+                 [response(program_output), response(answer.merge(phase: 'final_answer'))])
+
+      reply = chat.ask('Compare inventory with demand for sku_123.')
+
+      expect(reply.ruby_llm_usage_entries.size).to eq(2)
+      expect(reply.ruby_llm_usage_entries.map(&:message)).to all(be(reply))
+      expect(reply.provider).to eq('openai')
+      expect(reply.tokens.input).to eq(20)
+      expect(reply.phase).to eq('final_answer')
+    end
+
     it 'leaves the output of a direct call without a caller' do
       direct = { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'get_inventory',
                  arguments: '{"sku":"sku_123"}' }
