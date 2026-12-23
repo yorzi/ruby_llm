@@ -2244,7 +2244,7 @@ module RubyLLM
     end
 
     def turn_result
-      pending_tool_response || halted_result || last_non_system_message || messages.last
+      pending_tool_response || trailing_tool_results.find(&:halted?) || last_non_system_message || messages.last
     end
 
     def raise_if_tool_rounds_spent!(rounds)
@@ -2323,15 +2323,13 @@ module RubyLLM
       case last&.role
       when nil then true
       when :user then false
-      when :tool then !halted_result.nil? || last.cancelled?
+      when :tool then trailing_tool_results.any? { |result| result.halted? || result.cancelled? }
       else !last.tool_call? && !unfinished?(last)
       end
     end
 
-    # A tool that halted ends the turn once its round has every result.
-    def halted_result
-      messages.reverse_each.reject { |message| Compaction.summary?(message) }
-              .take_while(&:tool_result?).find(&:halted?)
+    def trailing_tool_results
+      messages.reverse_each.reject { |message| Compaction.summary?(message) }.take_while(&:tool_result?)
     end
 
     def generate_once(stream_tracker: nil, usage_start: nil, &)

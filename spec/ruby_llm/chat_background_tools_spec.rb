@@ -310,6 +310,70 @@ RSpec.describe RubyLLM::Chat do
     expect(tool_results).to eq(['Build 12 started. The tests are still running.', 'found'])
   end
 
+  context 'when the round that started a background call ends the turn' do
+    let(:file_ticket) do
+      Class.new(RubyLLM::Tool) do
+        define_method(:name) { 'file_ticket' }
+        define_method(:execute) { halt 'Filed.' }
+      end
+    end
+
+    def round(*names)
+      calls = names.each_with_index.to_h do |name, index|
+        ["call_#{index}", RubyLLM::ToolCall.new(id: "call_#{index}", name:, arguments: {})]
+      end
+      RubyLLM::Message.new(role: :assistant, content: '', tool_calls: calls)
+    end
+
+    def cancelled_chat
+      file_ticket.requires_approval
+      chat, requests = chat_with(round('run_tests', 'file_ticket'), reply('Green.'), tools: [file_ticket])
+      chat.ask('Run the tests and file a ticket')
+      chat.cancel
+      expect { chat.complete }.to raise_error(RubyLLM::CancelledError)
+      [chat, requests]
+    end
+
+    it 'keeps polling after a halt and sends just the final results with the next question' do
+      calls = round('run_tests', 'file_ticket', 'run_tests')
+      chat, requests = chat_with(calls, reply('Green.'), tools: [file_ticket])
+      chat.ask('Run the tests and file a ticket')
+
+      chat.complete
+      expect(chat).to be_waiting
+      builds[12] = 'all green'
+      expect(chat.complete).to be_halted
+      expect(resumes.size).to eq(4)
+      expect(chat.pending_tasks).to be_empty
+      expect(requests.size).to eq(1)
+
+      chat.ask('How did the tests go?')
+      expect(requests.last.first.select(&:tool_result?).map(&:content)).to eq(['all green', 'Filed.', 'all green'])
+    end
+
+    it 'collects the result without restarting a cancelled turn' do
+      chat, requests = cancelled_chat
+      builds[12] = 'all green'
+
+      chat.complete
+
+      expect(chat.pending_tasks).to be_empty
+      expect(chat).to be_complete
+      expect(requests.size).to eq(1)
+      expect(chat.messages.select(&:tool_result?).map(&:background?)).to eq([true, false, false])
+    end
+
+    it 'answers a queued message with the result after cancellation' do
+      chat, requests = cancelled_chat
+      builds[12] = 'all green'
+      chat.queue('How did the tests go?')
+
+      expect(chat.complete.content).to eq('Green.')
+      expect(chat.queued_messages).to be_empty
+      expect(requests.last.first.select(&:tool_result?).map(&:content)).to match(['all green', /did not finish/])
+    end
+  end
+
   it 'offers no wait tool without a background tool or a running call' do
     lookup = Class.new(RubyLLM::Tool) do
       define_method(:name) { 'lookup' }
