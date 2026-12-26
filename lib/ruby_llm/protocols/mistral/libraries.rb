@@ -39,7 +39,10 @@ module RubyLLM
             body = store_connection.get(documents_url(store_id)) do |request|
               request.params.update(page_size: PAGE_SIZE, page:)
             end.body
-            items.concat(Array(body['data']).map { |data| parse_document(data) })
+            batch = Array(body['data'])
+            return items if batch.empty?
+
+            items.concat(batch.map { |data| parse_document(data) })
             return items unless body.dig('pagination', 'has_more')
 
             page += 1

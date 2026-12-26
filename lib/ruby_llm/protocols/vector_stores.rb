@@ -71,11 +71,15 @@ module RubyLLM
 
       def paginate(url, key)
         items = []
+        followed = Set[]
         params = page_params
-        while params
+        while params && followed.add?(params)
           current = params
           body = store_connection.get(url) { |request| request.params.update(current) }.body
-          items.concat(Array(body[key]))
+          page = Array(body[key])
+          break if page.empty?
+
+          items.concat(page)
           params = next_page_params(body, current)
         end
         items

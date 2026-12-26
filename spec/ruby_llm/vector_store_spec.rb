@@ -685,6 +685,17 @@ RSpec.describe RubyLLM::VectorStore do
       expect(store.documents.map(&:status)).to eq(%i[processing ready])
     end
 
+    it 'stops paging documents when a page is empty even if has_more is true' do
+      stub_request(:get, "#{base}/libraries/lib-1/documents?page=0&page_size=100")
+        .to_return_json(body: { data: [document_body], pagination: { has_more: true } })
+      stub_request(:get, "#{base}/libraries/lib-1/documents?page=1&page_size=100")
+        .to_return_json(body: { data: [], pagination: { has_more: true } })
+      stub_request(:get, "#{base}/libraries/lib-1/documents?page=2&page_size=100")
+        .to_raise(RuntimeError.new('unexpected third page'))
+
+      expect(store.documents.map(&:id)).to eq(['doc-1'])
+    end
+
     it 'lists libraries by page token' do
       stub_request(:get, "#{base}/libraries?page_size=100")
         .to_return_json(body: { data: [{ id: 'lib-1', name: 'A' }], next_page_token: 'next' })
@@ -817,6 +828,30 @@ RSpec.describe RubyLLM::VectorStore do
 
       expect(store.documents.map { |document| [document.status, document.error] })
         .to eq([[:processing, nil], [:failed, 'Could not parse']])
+    end
+
+    it 'stops paging when a provider repeats a pagination token or returns an empty page' do
+      repeated = 0
+      stub_request(:get, "#{management}/collections/collection_1/documents?limit=100")
+        .to_return_json(body: { documents: [document_body], pagination_token: 'same' })
+      stub_request(:get, "#{management}/collections/collection_1/documents?limit=100&pagination_token=same")
+        .to_return do
+          repeated += 1
+          raise 'pagination loop' if repeated > 1
+
+          { status: 200, headers: { 'Content-Type' => 'application/json' },
+            body: JSON.generate(documents: [document_body], pagination_token: 'same') }
+        end
+
+      expect(store.documents.size).to eq(2)
+      expect(repeated).to eq(1)
+
+      stub_request(:get, "#{management}/collections/collection_1/documents?limit=100")
+        .to_return_json(body: { documents: [], pagination_token: 'still-empty' })
+      stub_request(:get, "#{management}/collections/collection_1/documents?limit=100&pagination_token=still-empty")
+        .to_raise(RuntimeError.new('followed empty page'))
+
+      expect(store.documents).to eq([])
     end
 
     it 'removes a document and the file behind it' do
