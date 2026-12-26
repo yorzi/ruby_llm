@@ -420,7 +420,7 @@ module RubyLLM
     # <tt>steer: false</tt> don't count, so the chat is complete while
     # they wait for the next #complete.
     def complete?
-      settled?(true) && background_calls.empty?
+      answered? && !@message_queue.steering? && background_calls.empty?
     end
 
     # Adds +message+ to the queue: a user message that waits outside the

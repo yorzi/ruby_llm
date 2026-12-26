@@ -589,6 +589,90 @@ RSpec.describe RubyLLM::Chat do
       expect(chat.withdraw(queued)).to be(false)
     end
 
+    it 'honors a withdrawal while an earlier message fails to join' do
+      first = chat.queue('First')
+      second = chat.queue('Second')
+      last = chat.queue('Last')
+      withdrawn = nil
+      chat.around_join do |queued, join|
+        if queued == first && withdrawn.nil?
+          withdrawn = Thread.new { second.withdraw }.value
+          raise IOError, 'audit failed'
+        end
+        join.call
+      end
+
+      expect { chat.complete }.to raise_error(IOError, 'audit failed')
+      expect(withdrawn).to be(true)
+      expect(chat.queued_messages).to eq([first, last])
+      expect(chat.join_queued_messages.map(&:content)).to eq(%w[First Last])
+    end
+
+    it 'withdraws a later message by id without taking a new one into the same batch' do
+      first = chat.queue('First')
+      second = chat.queue('Second')
+      chat.around_join do |queued, join|
+        if queued == first
+          chat.queue('Later')
+          expect(chat.queued_messages.map(&:content)).to eq(%w[Second Later])
+          expect(chat.withdraw(second.id)).to be(true)
+          expect(second.withdraw).to be(false)
+          expect(first.withdraw).to be(false)
+        end
+        join.call
+      end
+
+      expect(chat.join_queued_messages.map(&:content)).to eq(['First'])
+      expect(chat.queued_messages.map(&:content)).to eq(['Later'])
+    end
+
+    it 'stays incomplete until a later steering message is withdrawn during a join' do
+      first = chat.queue('First')
+      second = chat.queue('Second')
+      chat.queue('Later', steer: false)
+      chat.around_join do |queued, join|
+        if queued == first
+          expect(chat).not_to be_complete
+          expect(second.withdraw).to be(true)
+          expect(chat).to be_complete
+        end
+        join.call
+      end
+
+      expect(chat.join_queued_messages.map(&:content)).to eq(%w[First Later])
+    end
+
+    it 'keeps the remaining messages of a batch out of a nested join' do
+      first = chat.queue('First')
+      chat.queue('Second')
+      chat.around_join do |queued, join|
+        join.call
+        if queued == first
+          chat.queue('Nested')
+          expect(chat.join_queued_messages.map(&:content)).to eq(['Nested'])
+        end
+      end
+
+      expect(chat.join_queued_messages.map(&:content)).to eq(%w[First Second])
+      expect(chat.queued_messages).to be_empty
+    end
+
+    it 'lists waiting and steering messages in queue order during a join' do
+      waiting = chat.queue('Later', steer: false)
+      first = chat.queue('First')
+      second = chat.queue('Second')
+      chat.around_join do |queued, join|
+        if queued == first
+          expect(chat.queued_messages).to eq([waiting, second])
+          second.withdraw
+        end
+        join.call
+      end
+
+      expect(chat.take_queued_messages(steering_only: true).map(&:content)).to eq(['First'])
+      expect(chat.queued_messages).to eq([waiting])
+    end
+
     it 'lets exactly one of withdraw and the loop win a race' do
       100.times do
         racing = described_class.new(model: model_for(:anthropic))

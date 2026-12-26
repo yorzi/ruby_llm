@@ -51,6 +51,10 @@ module RubyLLM
         read { rows.to_a }
       end
 
+      def steering?
+        !none?(steering_only: true)
+      end
+
       def none?(steering_only: false)
         !available? || read { !scope(steering_only).exists? }
       end
