@@ -18,8 +18,11 @@ module RubyLLM
           end
         end
 
-        MESSAGES_SEARCH_BLOCKS = %w[server_tool_use web_search_tool_result].freeze
-        private_constant :MESSAGES_SEARCH_BLOCKS
+        MESSAGES_BLOCKS = %w[
+          text thinking redacted_thinking tool_use server_tool_use web_search_tool_result
+          mcp_tool_use mcp_tool_result mcp_tool_listing
+        ].freeze
+        private_constant :MESSAGES_BLOCKS
 
         def supported_attachment?(attachment)
           return super unless attachment.video?
@@ -38,13 +41,13 @@ module RubyLLM
         private
 
         def render_assistant_items(message)
-          message = message.without_native_content if messages_search?(message.raw_content)
+          message = message.without_native_content if messages_content?(message.raw_content)
           super
         end
 
-        def messages_search?(content)
+        def messages_content?(content)
           Array(content).any? do |block|
-            block.is_a?(Hash) && MESSAGES_SEARCH_BLOCKS.include?(block['type'])
+            block.is_a?(Hash) && MESSAGES_BLOCKS.include?(block['type'])
           end
         end
 

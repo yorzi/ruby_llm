@@ -201,6 +201,35 @@ RSpec.describe RubyLLM::Providers::MiniMax do
       )
     end
 
+    it 'replays non-search Messages blocks as Responses items when switching to Responses' do
+      stub_responses
+      chat = context.chat(model: 'MiniMax-M4', provider: :minimax, protocol: :responses, assume_model_exists: true)
+      chat.add_message(role: :user, content: 'Think first')
+      chat.add_message(
+        role: :assistant,
+        content: 'Planned answer',
+        raw_content: [
+          { 'type' => 'thinking', 'thinking' => 'internal notes', 'signature' => 'sig_1' },
+          { 'type' => 'text', 'text' => 'Planned answer' }
+        ]
+      )
+      chat.add_message(
+        role: :assistant,
+        content: nil,
+        tool_calls: { 'toolu_1' => RubyLLM::ToolCall.new(id: 'toolu_1', name: 'lookup', arguments: { 'q' => 'ruby' }) },
+        raw_content: [{ 'type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'lookup', 'input' => { 'q' => 'ruby' } }]
+      )
+      chat.add_message(role: :tool, content: 'result', tool_call_id: 'toolu_1')
+
+      chat.ask('Continue')
+
+      history = responses_body['input']
+      expect(history[1]).to eq('role' => 'assistant',
+                               'content' => [{ 'type' => 'output_text', 'text' => 'Planned answer' }])
+      expect(history[2]).to eq('type' => 'function_call', 'call_id' => 'toolu_1', 'name' => 'lookup',
+                               'arguments' => '{"q":"ruby"}')
+    end
+
     it 'uses MiniMax file references for uploaded videos on explicit Responses' do
       stub_responses
       file = RubyLLM::UploadedFile.new(id: '42', provider: 'minimax', mime_type: 'video/mp4')
