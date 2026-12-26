@@ -337,6 +337,26 @@ RSpec.describe RubyLLM::UIStream do
                                     'output' => { 'latitude' => 52.52, 'longitude' => 13.4 })
   end
 
+  it 'answers a URL question with the front end confirmation output' do
+    connect = Class.new(RubyLLM::Tool) do
+      def self.name = 'ConnectCalendar'
+
+      description 'Connects a calendar'
+      define_method(:execute) { ask('Connect your calendar', url: 'https://example.com/connect') ? 'Connected' : 'No' }
+    end
+    stub_replies tool_call(:connect_calendar), 'Calendar connected.'
+    chat.with_tools(connect)
+    read_stream(stream_for(user_message('Connect my calendar')))
+    call_id = chat.pending_questions.sole.tool_call.id
+
+    history, request = continuation(described_class.messages(chat, format: :ai_sdk)) do |part|
+      part.merge!('state' => 'output-available', 'output' => true) if part['toolName'] == 'question'
+    end
+    body = read_stream(stream_for(request), history:)
+
+    expect(events(body)).to include('type' => 'tool-output-available', 'toolCallId' => call_id, 'output' => 'Connected')
+  end
+
   it "declines a question with the front end's error text as the note" do
     stub_replies tool_call(:pick_seat), 'No seat then.'
     chat.with_tools(seat)

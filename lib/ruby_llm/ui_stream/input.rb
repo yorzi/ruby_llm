@@ -109,10 +109,10 @@ module RubyLLM
 
       def resolved(question, action, value)
         return [question.approval? ? :deny : :decline, value] if action == :cancel
-        return [action, value] unless action == :resolve
-        return [:answer, (value unless question.url?)] unless question.approval?
+        return approval(value) if action == :resolve && question.approval?
+        return [:answer, (value unless question.url?)] if %i[answer resolve].include?(action)
 
-        approval(value)
+        [action, value]
       end
 
       def approval(value)
