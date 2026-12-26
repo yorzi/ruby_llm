@@ -12,14 +12,18 @@ module RubyLLM
       private
 
       def deferred_tool_names
-        names = @tool_deferrals.filter_map { |name, deferred| name if deferred }
-        mcp.each do |server|
-          explicit = @mcp_deferrals[server.name.to_sym]
-          MCP::Outages.tools(server).each do |tool|
-            names << tool.name.to_sym if explicit.nil? ? server.defers?(tool) : explicit
-          end
-        end
+        names = @tool_deferrals.filter_map { |name, deferred| name if deferred && !hidden_from_model?(@tools[name]) }
+        mcp.each { |server| names.concat(deferred_mcp_tool_names(server)) }
         names
+      end
+
+      def deferred_mcp_tool_names(server)
+        explicit = @mcp_deferrals[server.name.to_sym]
+        MCP::Outages.tools(server).filter_map do |tool|
+          next if hidden_from_model?(tool)
+
+          tool.name.to_sym if explicit.nil? ? server.defers?(tool) : explicit
+        end
       end
 
       def request_tools

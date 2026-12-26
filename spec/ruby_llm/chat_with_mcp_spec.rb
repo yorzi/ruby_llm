@@ -513,6 +513,28 @@ RSpec.describe RubyLLM::Chat do
       expect(chat.tools).to be_empty
     end
 
+    it 'offers no tool search for deferred tools that only a UI may call' do
+      searching = described_class.new(model: model_for(:gemini), provider: :gemini)
+      files_class.defer :refresh_forecast
+
+      expect(searching.with_mcp(files).tools.keys).not_to include(:tool_search, :refresh_forecast)
+      expect(searching.deferred_tools).to be_empty
+
+      direct = described_class.new(model: model_for(:gemini), provider: :gemini)
+      direct.with_tools(files.tools.find { |tool| tool.name == 'refresh_forecast' }, defer: true)
+      expect(direct.tools).to be_empty
+    end
+
+    it 'searches only the deferred tools the model may call' do
+      searching = described_class.new(model: model_for(:gemini), provider: :gemini)
+      files_class.defer :forecast, :refresh_forecast
+
+      searching.with_mcp(files)
+
+      expect(searching.deferred_tools.keys).to eq([:forecast])
+      expect(searching.tools[:tool_search].description).to include('Tools you can load: forecast.')
+    end
+
     it 'keeps the result of a tool with a UI on its tool result message' do
       allow(chat.provider).to receive(:complete).and_return(tool_call('forecast', { 'city' => 'Rome' }), answer)
 
