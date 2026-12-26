@@ -24,6 +24,17 @@ RSpec.describe RubyLLM::Protocols::Mistral::Conversations do
       .to raise_error(ArgumentError, /does not accept calls: :one/)
   end
 
+  it 'translates choice: :required into Mistral tool_choice any and rejects named choices' do
+    tool = Class.new(RubyLLM::Tool) { define_method(:name) { 'lookup' } }
+
+    payload = chat.with_tools(tool).with_tool_options(choice: :required).ask_later('Hello').render
+    expect(payload.dig(:completion_args, :tool_choice)).to eq('any')
+
+    named = RubyLLM.chat(model: model_for(:mistral), provider: :mistral, protocol: :conversations)
+    expect { named.with_tools(tool).with_tool_options(choice: :lookup).ask_later('Hello').render }
+      .to raise_error(ArgumentError, /supports :auto, :none, or :required/)
+  end
+
   it 'keeps Chat Completions as the default and registers the explicit conversations protocol' do
     expect(RubyLLM::Providers::Mistral.default_protocol).to eq(:chat_completions)
     expect(chat.ask_later('Hello').render).to include(store: false,

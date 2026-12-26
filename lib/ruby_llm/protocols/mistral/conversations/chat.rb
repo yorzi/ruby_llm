@@ -54,7 +54,7 @@ module RubyLLM
               raise ArgumentError, 'Mistral Conversations supports :auto, :none, or :required for tool choice'
             end
 
-            options[:tool_choice] = 'any' if choice == 'required'
+            options[:tool_choice] = 'any' if choice.to_s == 'required'
           end
 
           def render_entries(messages)
