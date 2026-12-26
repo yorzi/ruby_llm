@@ -76,6 +76,21 @@ RSpec.describe RubyLLM::Protocols::Interactions::Compositions do
       expect { protocol.parse_composition_response(Struct.new(:body).new(body), model:) }
         .to raise_error(RubyLLM::Error, /Gemini returned no audio/)
     end
+
+    it 'raises and preserves usage when the audio part has missing or empty data' do
+      tracker = instance_double(RubyLLM::Accounting::Usage::Tracker, observe_tokens: nil)
+      protocol.instance_variable_set(:@usage_tracker, tracker)
+
+      [nil, ''].each do |missing|
+        body = completed.merge('usage' => { 'total_input_tokens' => 10 })
+        body['steps'][2]['content'][0]['data'] = missing
+
+        expect { protocol.parse_composition_response(Struct.new(:body).new(body), model:) }
+          .to raise_error(RubyLLM::Error, /Gemini returned no audio/)
+      end
+
+      expect(tracker).to have_received(:observe_tokens).with(have_attributes(input: 10)).twice
+    end
   end
 
   describe '#compose' do

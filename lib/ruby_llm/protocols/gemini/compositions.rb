@@ -30,15 +30,16 @@ module RubyLLM
         def parse_composition_response(response, model:, **)
           parts = Array(response.body.dig('candidates', 0, 'content', 'parts'))
           audio = parts.find { |part| part.dig('inlineData', 'mimeType').to_s.start_with?('audio/') }
+          data = audio&.dig('inlineData', 'data')
           usage = response.body['usageMetadata'] || {}
-          unless audio
+          unless data.is_a?(String) && !data.empty?
             @usage_tracker&.observe_tokens(Tokens.new(input: usage['promptTokenCount'],
                                                       output: usage['candidatesTokenCount']))
             raise Error.new('Gemini returned no audio', response:)
           end
 
           RubyLLM::Composition.new(
-            data: Base64.decode64(audio.dig('inlineData', 'data')), model:,
+            data: Base64.decode64(data), model:,
             mime_type: audio.dig('inlineData', 'mimeType'), text: composition_text(parts),
             input_tokens: usage['promptTokenCount'], output_tokens: usage['candidatesTokenCount']
           )
