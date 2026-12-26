@@ -193,6 +193,38 @@ RSpec.describe RubyLLM::Protocols::Converse::Streaming do
     expect(message.server_tool_calls.map(&:input)).to eq([{ 'snippet' => '1+1' }])
   end
 
+  it 'completes server tool calls and citations on wrapped contentBlockStop events' do
+    tool_use = { 'name' => 'nova_code_interpreter', 'toolUseId' => 'tooluse_1', 'type' => 'server_tool_use' }
+    citation = { 'location' => { 'web' => { 'url' => 'https://ruby-lang.org', 'domain' => 'ruby-lang.org' } } }
+    events = [
+      { 'contentBlockStart' => { 'contentBlockIndex' => 0, 'start' => { 'toolUse' => tool_use } } },
+      { 'contentBlockDelta' => { 'contentBlockIndex' => 0,
+                                 'delta' => { 'toolUse' => { 'input' => '{"code":"1+1"}' } } } },
+      { 'contentBlockStop' => { 'contentBlockIndex' => 0 } },
+      { 'contentBlockDelta' => { 'contentBlockIndex' => 1, 'delta' => { 'citation' => citation } } },
+      { 'contentBlockDelta' => { 'contentBlockIndex' => 1, 'delta' => { 'text' => 'Ruby' } } },
+      { 'contentBlockStop' => { 'contentBlockIndex' => 1 } }
+    ]
+
+    chunks = events.map { |event| streaming.send(:build_chunk, event) }
+
+    expect(chunks[2].server_tool_calls.map(&:input)).to eq([{ 'code' => '1+1' }])
+    expect(chunks[5].citations.map(&:to_h)).to eq([{ url: 'https://ruby-lang.org', start_index: 0, end_index: 4 }])
+  end
+
+  it 'completes a server tool call left open when messageStop arrives' do
+    tool_use = { 'name' => 'nova_code_interpreter', 'toolUseId' => 'tooluse_1', 'type' => 'server_tool_use' }
+    accumulator = RubyLLM::Protocol::StreamAccumulator.new
+    [
+      { 'contentBlockStart' => { 'contentBlockIndex' => 0, 'start' => { 'toolUse' => tool_use } } },
+      { 'contentBlockDelta' => { 'contentBlockIndex' => 0,
+                                 'delta' => { 'toolUse' => { 'input' => '{"code":"2+2"}' } } } },
+      { 'messageStop' => { 'stopReason' => 'end_turn' } }
+    ].each { |event| accumulator.add(streaming.send(:build_chunk, event)) }
+
+    expect(accumulator.to_message(nil).server_tool_calls.map(&:input)).to eq([{ 'code' => '2+2' }])
+  end
+
   it 'keeps redacted thinking distinct from omitted thinking' do
     event = {
       'contentBlockDelta' => {

@@ -112,7 +112,7 @@ module RubyLLM
         # A block still open when the message stops gives up what it has.
         def parse_block_citations(event)
           track_citation_block(event)
-          finished_citation_blocks(event).flat_map { |index| take_block_citations(index) }
+          finished_blocks(event, @stream_citations).flat_map { |index| take_block_citations(index) }
         end
 
         def track_citation_block(event)
@@ -126,8 +126,8 @@ module RubyLLM
           (@stream_citations[index] ||= []) << delta['citation'] if delta['citation'].is_a?(Hash)
         end
 
-        def finished_citation_blocks(event)
-          return @stream_citations.keys.sort if event.key?('messageStop') || event.key?('stopReason')
+        def finished_blocks(event, blocks)
+          return blocks.keys.sort if event.key?('messageStop') || event.key?('stopReason')
           return [] if %w[delta start contentBlockDelta contentBlockStart].any? { |key| event.key?(key) }
 
           [event_block_index(event)].compact
@@ -261,7 +261,9 @@ module RubyLLM
         end
 
         def finished_server_tool_calls(event)
-          blocks = finished_citation_blocks(event).filter_map { |index| @server_tool_blocks&.delete(index) }
+          return [] unless @server_tool_blocks
+
+          blocks = finished_blocks(event, @server_tool_blocks).filter_map { |index| @server_tool_blocks.delete(index) }
           blocks.reject! { |block| block[:input].empty? }
           Chat.parse_server_tool_calls(blocks.map do |block|
             { 'toolUse' => block[:tool_use].merge('input' => ToolCall.parse_arguments(block[:input])[:arguments]) }
@@ -271,7 +273,8 @@ module RubyLLM
         def event_block_index(event)
           event['contentBlockIndex'] ||
             event.dig('contentBlockStart', 'contentBlockIndex') ||
-            event.dig('contentBlockDelta', 'contentBlockIndex')
+            event.dig('contentBlockDelta', 'contentBlockIndex') ||
+            event.dig('contentBlockStop', 'contentBlockIndex')
         end
 
         def normalized_delta(event)
