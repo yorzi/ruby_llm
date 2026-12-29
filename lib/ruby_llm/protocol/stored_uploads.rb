@@ -50,7 +50,7 @@ module RubyLLM
       end
 
       def fetch
-        return yield unless @account
+        return clear_deleted(yield) unless @account
 
         stored_file || remember(yield)
       end
@@ -80,8 +80,15 @@ module RubyLLM
       end
 
       def remember(upload)
+        clear_deleted(upload)
+        FILES.delete(key(upload.id))
         FILES.fetch(key(upload.id)) { upload }
         @store.store(upload, provider: @provider.slug, account: @account)
+        upload
+      end
+
+      def clear_deleted(upload)
+        DELETED.delete([@provider.slug, @provider.account_identity, upload.id])
         upload
       end
 
