@@ -296,6 +296,8 @@ module RubyLLM
           ChatFile.transaction do
             lock_chat
             refuse_write_over_folder(path) if folder?(path)
+            parent = ancestor_file(path)
+            refuse_write_inside_file(parent) if parent
             record = owned.lock.find_or_initialize_by(path:)
             record.assign_attributes(byte_size:, content_type:, digest:)
             record.text = nil if record.has_attribute?(:text)
@@ -304,6 +306,14 @@ module RubyLLM
             record.to_stored_file
           end
         end
+      end
+
+      def ancestor_file(path)
+        parents = parent_paths(path)
+        return if parents.empty?
+
+        existing = visible.where(path: parents).pluck(:path)
+        parents.find { |parent| existing.include?(parent) }
       end
 
       # SQLite has no row locks, and a deferred transaction that reads

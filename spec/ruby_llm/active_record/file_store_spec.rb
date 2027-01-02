@@ -260,6 +260,16 @@ RSpec.describe RubyLLM::ActiveRecord::FileStore do
       .not_to change(ActiveStorage::Blob, :count)
   end
 
+  it 'refuses to write inside an existing file and removes its upload' do
+    store.write('notes', 'kept')
+
+    expect do
+      expect { store.write('notes/a/todo.md', 'x') }.to raise_error(ArgumentError, 'notes is a file, not a folder')
+    end.not_to change(ActiveStorage::Blob, :count)
+    expect(store.list.map(&:path)).to eq(['notes'])
+    expect(store.write('notes', 'updated').path).to eq('notes')
+  end
+
   { 'write' => ->(store) { store.write('notes.txt', 'one') },
     'store_attachment' => lambda { |store|
       store.store_attachment(RubyLLM::Attachment.new(StringIO.new('one'), filename: 'notes.txt'))
@@ -648,6 +658,17 @@ RSpec.describe RubyLLM::ActiveRecord::FileStore do
       alices.write('drafts', 'her file')
 
       expect(alices.list.map(&:path)).to eq(%w[drafts reports/shared.md])
+    end
+
+    it "refuses to write inside a shared file, but not inside another owner's file" do
+      store.write('notes', 'for everyone')
+      described_class.new(chat, owner: bob).write('drafts', 'his file')
+      alices = described_class.new(chat, owner: alice)
+
+      expect { alices.write('notes/a/todo.md', 'x') }.to raise_error(ArgumentError, 'notes is a file, not a folder')
+      alices.write('drafts/alice.md', 'her file')
+
+      expect(alices.list.map(&:path)).to eq(%w[drafts/alice.md notes])
     end
   end
 

@@ -144,5 +144,21 @@ RSpec.describe RubyLLM::FileStore do
 
       expect(store.read('a.txt')).to eq('hello')
     end
+
+    it 'refuses to write inside an existing file, keeping it intact' do
+      store.write('notes', 'kept')
+
+      expect { store.write('notes/a/todo.md', 'x') }.to raise_error(ArgumentError, 'notes is a file, not a folder')
+      expect(store.list.map(&:path)).to eq(['notes'])
+      expect(store.write('notes', 'updated').path).to eq('notes')
+      expect(store.read('notes')).to eq('updated')
+    end
+
+    it 'refuses to write inside a nested existing file' do
+      store.write('notes/a', 'kept')
+
+      expect { store.write('notes/a/b/todo.md', 'x') }.to raise_error(ArgumentError, 'notes/a is a file, not a folder')
+      expect(store.list.map(&:path)).to eq(['notes/a'])
+    end
   end
 end

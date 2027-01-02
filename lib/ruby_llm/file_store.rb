@@ -342,6 +342,16 @@ module RubyLLM
       raise ArgumentError, "#{path} is a folder, not a file"
     end
 
+    def refuse_write_inside_file(path)
+      raise ArgumentError, "#{path} is a file, not a folder"
+    end
+
+    def parent_paths(path)
+      parts = path.split('/')
+      parts.pop
+      parts.each_index.map { |index| parts[0..index].join('/') }
+    end
+
     def prepare_attachment(_path, attachment, _content)
       yield attachment
     end

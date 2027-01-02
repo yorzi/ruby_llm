@@ -45,6 +45,8 @@ module RubyLLM
         with_lock do
           @lock.synchronize do
             refuse_write_over_folder(path) if holds_folder?(path)
+            parent = parent_paths(path).find { |folder| @files.key?(folder) }
+            refuse_write_inside_file(parent) if parent
             @files[path] = [file, content]
           end
         end
